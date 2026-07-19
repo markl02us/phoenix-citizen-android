@@ -74,6 +74,7 @@ class ReportRepository(
             val token = integrity.requestTokenOrNull()
             val body = CitizenReportPost(
                 deviceHash = row.deviceHash,
+                deviceId = row.deviceHash,
                 lat = row.lat,
                 lon = row.lon,
                 tsUtc = row.tsUtc,

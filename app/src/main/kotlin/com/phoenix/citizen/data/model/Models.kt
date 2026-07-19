@@ -61,6 +61,13 @@ enum class LocationSource(val wire: String) {
 @Serializable
 data class CitizenReportPost(
     @SerialName("device_hash") val deviceHash: String,
+    // Same stable per-install UUIDv4 as device_hash, under the key the Cloudflare
+    // edge reads (2026-07-19). The edge uses device_id for corroboration
+    // DISTINCTNESS; without it, two genuinely different reporters behind one
+    // carrier-NAT egress IP share an ip_hash and the second sighting is not
+    // counted, so a real fire never reaches the corroborated tier. device_hash is
+    // retained for the DGX v1 endpoint, which keys on that name.
+    @SerialName("device_id") val deviceId: String? = null,
     @SerialName("lat") val lat: Double,
     @SerialName("lon") val lon: Double,
     @SerialName("ts_utc") val tsUtc: String,
