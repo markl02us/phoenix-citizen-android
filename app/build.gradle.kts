@@ -28,8 +28,10 @@ android {
         applicationId = "com.phoenix.citizen"
         minSdk = 26
         targetSdk = 34
-        versionCode = 214
-        versionName = "2.1.3"
+        // 2.1.4 (215): send device_id so corroboration works behind carrier NAT.
+        // Reporters must be able to tell they have the build that fixes it.
+        versionCode = 215
+        versionName = "2.1.4"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables { useSupportLibrary = true }
