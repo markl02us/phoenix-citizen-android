@@ -26,6 +26,13 @@ class AreaAlertStore(private val context: Context) {
     private object Keys {
         val AREAS = stringPreferencesKey("watch_areas")
         val STATES = stringPreferencesKey("area_states")
+        /**
+         * Tombstones for areas deleted on this device while offline, as
+         * "areaId:epochMs" entries. Without these a delete would be undone by the
+         * next sync, because the server would still hold the row and push it back.
+         * Cleared once the server acknowledges the deletion.
+         */
+        val TOMBSTONES = stringPreferencesKey("watch_area_tombstones")
     }
 
     private val areaListSer = ListSerializer(WatchArea.serializer())
@@ -59,13 +66,61 @@ class AreaAlertStore(private val context: Context) {
             prefs[Keys.AREAS] = json.encodeToString(areaListSer, areas)
             val states = decodeStates(prefs[Keys.STATES]).filterNot { it.areaId == id }
             prefs[Keys.STATES] = json.encodeToString(stateListSer, states)
+            // Record a tombstone so the next sync propagates the deletion instead
+            // of the server resurrecting the area.
+            val tomb = decodeTombstones(prefs[Keys.TOMBSTONES]).toMutableMap()
+            tomb[id] = System.currentTimeMillis()
+            prefs[Keys.TOMBSTONES] = encodeTombstones(tomb)
+        }
+    }
+
+    // ────────────────────────── sync support ──────────────────────────
+
+    private fun decodeTombstones(raw: String?): Map<String, Long> =
+        if (raw.isNullOrBlank()) emptyMap()
+        else raw.split('\n').mapNotNull { line ->
+            val i = line.lastIndexOf(':')
+            if (i <= 0) null else {
+                val ts = line.substring(i + 1).toLongOrNull() ?: return@mapNotNull null
+                line.substring(0, i) to ts
+            }
+        }.toMap()
+
+    private fun encodeTombstones(m: Map<String, Long>): String =
+        m.entries.joinToString("\n") { "${it.key}:${it.value}" }
+
+    suspend fun getTombstones(): Map<String, Long> =
+        decodeTombstones(context.areaAlertDataStore.data.first()[Keys.TOMBSTONES])
+
+    /** Drop tombstones the server has acknowledged. */
+    suspend fun clearTombstones(ids: Collection<String>) {
+        if (ids.isEmpty()) return
+        context.areaAlertDataStore.edit { prefs ->
+            val tomb = decodeTombstones(prefs[Keys.TOMBSTONES]).toMutableMap()
+            ids.forEach { tomb.remove(it) }
+            prefs[Keys.TOMBSTONES] = encodeTombstones(tomb)
+        }
+    }
+
+    /**
+     * Replace the local area set with server truth after a successful sync.
+     * Per-area notification STATE is preserved for surviving areas, so adopting
+     * the server's list never re-notifies the user about a fire they already saw.
+     */
+    suspend fun replaceAll(areas: List<WatchArea>) {
+        context.areaAlertDataStore.edit { prefs ->
+            prefs[Keys.AREAS] = json.encodeToString(areaListSer, areas)
+            val keep = areas.map { it.id }.toHashSet()
+            val states = decodeStates(prefs[Keys.STATES]).filter { it.areaId in keep }
+            prefs[Keys.STATES] = json.encodeToString(stateListSer, states)
         }
     }
 
     suspend fun setEnabled(id: String, enabled: Boolean) {
         context.areaAlertDataStore.edit { prefs ->
             val areas = decodeAreas(prefs[Keys.AREAS]).map {
-                if (it.id == id) it.copy(enabled = enabled) else it
+                // Bump the sync clock so this toggle wins over an older server copy.
+                if (it.id == id) it.copy(enabled = enabled, updatedUtc = System.currentTimeMillis()) else it
             }
             prefs[Keys.AREAS] = json.encodeToString(areaListSer, areas)
         }

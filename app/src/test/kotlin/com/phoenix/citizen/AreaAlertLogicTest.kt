@@ -116,4 +116,83 @@ class AreaAlertLogicTest {
         val p = AreaAlertLogic.plan(area, resp(inside = listOf(fire(1, 5.0))), emptyState(), 1_000L, "it")
         assertTrue(p.notifications[0].body.contains("Vigili del Fuoco"))
     }
+
+    // ───────────── multi-source coverage (citizen / ground relay) ─────────────
+
+    private fun citizenFire(id: Long, dist: Double, origin: String, compass: String = "N") = NearbyFire(
+        detectionId = id, lat = 37.5, lon = 13.5, distanceKm = dist,
+        bearingDeg = 0, compass = compass, origin = origin,
+    )
+
+    @Test fun citizenReportInsideArea_raisesAlert() {
+        val p = AreaAlertLogic.plan(
+            area,
+            resp(inside = listOf(citizenFire(4_000_000_123L, 3.0, "citizen"))),
+            emptyState(), 1_000L, "it",
+        )
+        assertEquals(1, p.notifications.size)
+        assertEquals(AreaAlertLogic.CLASS_INSIDE, p.notifications[0].classification)
+        assertTrue(p.newState.notifiedIds.contains(4_000_000_123L))
+    }
+
+    @Test fun citizenCopy_doesNotClaimSatelliteDetection() {
+        val p = AreaAlertLogic.plan(
+            area,
+            resp(inside = listOf(citizenFire(4_000_000_123L, 3.0, "citizen"))),
+            emptyState(), 1_000L, "it",
+        )
+        val body = p.notifications[0].body
+        assertTrue(body.contains("Segnalazione di un cittadino"))
+        assertTrue(body.contains("non un rilevamento satellitare"))
+        // The satellite-only phrasing must not appear on a citizen alert.
+        assertFalse(body.startsWith("Rilevato un incendio"))
+    }
+
+    @Test fun groundRelayCopy_saysRelay() {
+        val p = AreaAlertLogic.plan(
+            area,
+            resp(inside = listOf(citizenFire(4_000_000_99L, 2.0, "ground_relay"))),
+            emptyState(), 1_000L, "it",
+        )
+        assertTrue(p.notifications[0].body.contains("relè a terra"))
+    }
+
+    @Test fun satelliteCopy_unchangedWhenOriginPresent() {
+        // origin="satellite" must produce byte-identical copy to a legacy null origin.
+        val withOrigin = AreaAlertLogic.plan(
+            area, resp(inside = listOf(citizenFire(1L, 5.0, "satellite"))), emptyState(), 1_000L, "it",
+        ).notifications[0]
+        val legacy = AreaAlertLogic.plan(
+            area, resp(inside = listOf(fire(1, 5.0))), emptyState(), 1_000L, "it",
+        ).notifications[0]
+        assertEquals(legacy.title, withOrigin.title)
+        assertEquals(legacy.body, withOrigin.body)
+        assertEquals(legacy.dedupeKey, withOrigin.dedupeKey)
+    }
+
+    @Test fun nullOrigin_treatedAsSatellite() {
+        assertTrue(AreaAlertLogic.isSatellite(fire(1, 5.0)))
+        assertEquals(AreaAlertLogic.ORIGIN_SATELLITE, AreaAlertLogic.originOf(fire(1, 5.0)))
+    }
+
+    @Test fun citizenAlert_doesNotClobberSatelliteNotification() {
+        // Distinct dedupe keys ⇒ distinct notification ids ⇒ a citizen alert can
+        // never silently replace a live satellite fire alert for the same area.
+        val sat = AreaAlertLogic.dedupeKeyFor(area, AreaAlertLogic.CLASS_INSIDE, "satellite")
+        val cit = AreaAlertLogic.dedupeKeyFor(area, AreaAlertLogic.CLASS_INSIDE, "citizen")
+        assertEquals("a1:inside", sat)          // historical key preserved
+        assertFalse(sat == cit)
+    }
+
+    @Test fun mixedSources_nearestWinsAndCopyMatchesThatFire() {
+        // Citizen report closer than the satellite detection → citizen copy.
+        val p = AreaAlertLogic.plan(
+            area,
+            resp(inside = listOf(citizenFire(4_000_000_5L, 1.0, "citizen"), fire(7, 8.0))),
+            emptyState(), 1_000L, "it",
+        )
+        assertTrue(p.notifications[0].body.contains("Segnalazione di un cittadino"))
+        // Both ids are marked seen so neither re-fires later.
+        assertTrue(p.newState.notifiedIds.containsAll(listOf(4_000_000_5L, 7L)))
+    }
 }

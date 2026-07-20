@@ -15,6 +15,7 @@ import com.phoenix.citizen.data.api.NetworkModule
 import com.phoenix.citizen.data.api.PhoenixApiV2
 import com.phoenix.citizen.data.repository.AreaAlertStore
 import com.phoenix.citizen.data.repository.DevicePrefs
+import com.phoenix.citizen.data.repository.WatchAreaSyncRepository
 import kotlinx.coroutines.flow.first
 
 /**
@@ -33,6 +34,7 @@ class AreaAlertChecker(
     private val store: AreaAlertStore = AreaAlertStore(context),
     private val prefs: DevicePrefs = DevicePrefs(context),
     private val api: PhoenixApiV2 = NetworkModule.apiV2,
+    private val sync: WatchAreaSyncRepository = WatchAreaSyncRepository(store, prefs, api),
 ) {
 
     data class AreaResult(val label: String, val inside: Int, val approaching: Int, val posted: Int)
@@ -48,6 +50,13 @@ class AreaAlertChecker(
         if (!pushEnabled && !force) return CheckSummary(0, 0, emptyList())
 
         val lang = if (prefs.languageFlow.first() == "en") "en" else "it"
+
+        // Reconcile with the server first so an area the user created on the web
+        // is watched here too, and one deleted here stops alerting there. Purely
+        // best-effort: on failure we fall through to the local areas below, so a
+        // network outage can never cost the user their fire alerts.
+        runCatching { sync.syncNow() }
+
         val areas = store.getAreas().filter { it.enabled }
 
         var totalPosted = 0

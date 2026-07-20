@@ -23,6 +23,44 @@ data class WatchArea(
     val approachKm: Double,
     val enabled: Boolean = true,
     val createdUtc: Long = 0L,
+    /**
+     * Last local edit, epoch ms. The sync conflict resolver is last-write-wins on
+     * this clock, so a phone that was offline can't clobber a newer web edit.
+     * Defaults to 0 so areas saved by ≤2.1.4 (which had no such field) still
+     * deserialize — they simply lose every conflict until next edited, which is
+     * the safe direction.
+     */
+    val updatedUtc: Long = 0L,
+)
+
+// ────────────────────── watch-area sync (phone ↔ web) ──────────────────────
+
+/** Server-side representation of a watch area. Mirrors cf_edge watch_areas. */
+@Serializable
+data class WatchAreaDto(
+    @SerialName("area_id") val areaId: String,
+    val label: String = "",
+    val lat: Double,
+    val lon: Double,
+    @SerialName("radius_km") val radiusKm: Double = 10.0,
+    @SerialName("approach_km") val approachKm: Double = 10.0,
+    val enabled: Int = 1,
+    val deleted: Int = 0,
+    @SerialName("ts_updated") val tsUpdated: String? = null,
+)
+
+@Serializable
+data class WatchAreasSyncRequest(
+    @SerialName("client_token") val clientToken: String,
+    val areas: List<WatchAreaDto>,
+)
+
+@Serializable
+data class WatchAreasSyncResponse(
+    val status: String? = null,
+    val count: Int = 0,
+    val areas: List<WatchAreaDto> = emptyList(),
+    @SerialName("deleted_area_ids") val deletedAreaIds: List<String> = emptyList(),
 )
 
 /**
@@ -55,6 +93,15 @@ data class NearbyFire(
     val confidence: Double? = null,
     @SerialName("ts_utc") val tsUtc: String? = null,
     @SerialName("verification_tier") val verificationTier: String? = null,
+    /**
+     * Where this hit came from: "satellite" | "citizen" | "ground_relay".
+     *
+     * Null on legacy responses (the server only emits it when the client sends
+     * include_citizen=1). Null is treated as satellite for wording purposes,
+     * which is correct: before this field existed the endpoint returned nothing
+     * but satellite detections.
+     */
+    val origin: String? = null,
 )
 
 @Serializable

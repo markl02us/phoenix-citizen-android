@@ -7,6 +7,7 @@ import com.phoenix.citizen.alerts.AreaAlertChecker
 import com.phoenix.citizen.data.model.WatchArea
 import com.phoenix.citizen.data.repository.AreaAlertStore
 import com.phoenix.citizen.data.repository.DevicePrefs
+import com.phoenix.citizen.data.repository.WatchAreaSyncRepository
 import com.phoenix.citizen.util.LocationProvider
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -22,6 +23,7 @@ class AreaAlertsViewModel(app: Application) : AndroidViewModel(app) {
     private val checker = AreaAlertChecker(app)
     private val location = LocationProvider(app)
     private val prefs = DevicePrefs(app)
+    private val sync = WatchAreaSyncRepository(store, prefs)
 
     val areas: StateFlow<List<WatchArea>> = store.areasFlow
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
@@ -62,8 +64,12 @@ class AreaAlertsViewModel(app: Application) : AndroidViewModel(app) {
                     approachKm = approachKm,
                     enabled = true,
                     createdUtc = existingCreatedUtc ?: System.currentTimeMillis(),
+                    updatedUtc = System.currentTimeMillis(),
                 ),
             )
+            // Publish to the server so this area also works on the web. Best-effort:
+            // a failure leaves the area working locally and it syncs on the next tick.
+            runCatching { sync.syncNow() }
             // Start watching immediately — don't make the user wait for the 15-min
             // worker. Surfaces a notification right away if a fire is already there.
             runCatching { checker.runCheck() }
@@ -71,11 +77,18 @@ class AreaAlertsViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun setEnabled(id: String, enabled: Boolean) {
-        viewModelScope.launch { store.setEnabled(id, enabled) }
+        viewModelScope.launch {
+            store.setEnabled(id, enabled)
+            runCatching { sync.syncNow() }
+        }
     }
 
     fun delete(id: String) {
-        viewModelScope.launch { store.delete(id) }
+        viewModelScope.launch {
+            store.delete(id)
+            // Propagate the tombstone so the area stops alerting on the web too.
+            runCatching { sync.syncNow() }
+        }
     }
 
     /** Best-effort current GPS fix; null if no permission / no fix. */

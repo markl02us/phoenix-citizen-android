@@ -31,6 +31,29 @@ object AreaAlertLogic {
     const val CLASS_INSIDE = "inside"
     const val CLASS_APPROACHING = "approaching"
 
+    const val ORIGIN_SATELLITE = "satellite"
+    const val ORIGIN_CITIZEN = "citizen"
+    const val ORIGIN_GROUND_RELAY = "ground_relay"
+
+    /**
+     * A hit with no `origin` is satellite: the field only appears on responses
+     * to include_citizen=1 clients, and before it existed /api/fires_near
+     * returned satellite detections exclusively.
+     */
+    fun originOf(fire: NearbyFire): String = fire.origin ?: ORIGIN_SATELLITE
+
+    fun isSatellite(fire: NearbyFire): Boolean = originOf(fire) == ORIGIN_SATELLITE
+
+    /**
+     * Notification identity. Satellite keeps the historical "areaId:class" key
+     * verbatim so existing installs keep replacing (not stacking) their alerts.
+     * Non-satellite origins get their own slot, so a citizen report can never
+     * silently overwrite a live satellite fire alert for the same area.
+     */
+    fun dedupeKeyFor(area: WatchArea, classification: String, origin: String): String =
+        if (origin == ORIGIN_SATELLITE) "${area.id}:$classification"
+        else "${area.id}:$classification:$origin"
+
     data class PlannedNotification(
         val classification: String,   // CLASS_INSIDE | CLASS_APPROACHING
         val priorityHigh: Boolean,
@@ -114,18 +137,42 @@ object AreaAlertLogic {
 
     private fun buildInside(area: WatchArea, nearest: NearbyFire, lang: String): PlannedNotification {
         val km = fmtKm(nearest.distanceKm)
+        val origin = originOf(nearest)
         val title: String
         val body: String
-        if (lang == "en") {
-            title = "🔥 Fire in your area “${area.label}”"
-            body = "A fire was detected ~$km km from the centre of “${area.label}”. " +
-                "Open the map to see it, and follow official channels (Fire Brigade 115, Civil Protection)."
+        if (isSatellite(nearest)) {
+            // UNCHANGED from 2.1.4 — satellite wording must not regress.
+            if (lang == "en") {
+                title = "🔥 Fire in your area “${area.label}”"
+                body = "A fire was detected ~$km km from the centre of “${area.label}”. " +
+                    "Open the map to see it, and follow official channels (Fire Brigade 115, Civil Protection)."
+            } else {
+                title = "🔥 Incendio nell'area «${area.label}»"
+                body = "Rilevato un incendio a ~$km km dal centro di «${area.label}». " +
+                    "Apri la mappa per vederlo e segui i canali ufficiali (Vigili del Fuoco 115, Protezione Civile)."
+            }
         } else {
-            title = "🔥 Incendio nell'area «${area.label}»"
-            body = "Rilevato un incendio a ~$km km dal centro di «${area.label}». " +
-                "Apri la mappa per vederlo e segui i canali ufficiali (Vigili del Fuoco 115, Protezione Civile)."
+            // Citizen / ground-relay. Must NOT read as a satellite detection.
+            // These rows are status-gated server-side to cross_validated/confirmed,
+            // so "verificata" is accurate — the report was corroborated.
+            val relay = origin == ORIGIN_GROUND_RELAY
+            if (lang == "en") {
+                title = "🔥 Fire reported in your area “${area.label}”"
+                val who = if (relay) "A citizen report relayed from the ground" else "A citizen report"
+                body = "$who (verified) places a fire ~$km km from the centre of “${area.label}”. " +
+                    "This is an eyewitness report corroborated by other sources, not a satellite detection. " +
+                    "Open the map to see it, and follow official channels (Fire Brigade 115, Civil Protection)."
+            } else {
+                title = "🔥 Incendio segnalato nell'area «${area.label}»"
+                val who = if (relay) "Segnalazione di un cittadino via relè a terra" else "Segnalazione di un cittadino"
+                body = "$who (verificata): incendio a ~$km km dal centro di «${area.label}». " +
+                    "È una segnalazione confermata da altre fonti, non un rilevamento satellitare. " +
+                    "Apri la mappa per vederla e segui i canali ufficiali (Vigili del Fuoco 115, Protezione Civile)."
+            }
         }
-        return PlannedNotification(CLASS_INSIDE, true, title, body, "${area.id}:$CLASS_INSIDE")
+        return PlannedNotification(
+            CLASS_INSIDE, true, title, body, dedupeKeyFor(area, CLASS_INSIDE, origin),
+        )
     }
 
     private fun buildApproaching(
@@ -135,20 +182,43 @@ object AreaAlertLogic {
         lang: String,
     ): PlannedNotification {
         val km = fmtKm(nearest.distanceKm)
+        val origin = originOf(nearest)
         val title: String
         val body: String
-        if (lang == "en") {
-            title = "⚠️ Fire approaching your area “${area.label}”"
-            val closer = if (movingCloser) " It's moving closer." else ""
-            body = "A fire was detected ~$km km ${nearest.compass} of “${area.label}”.$closer " +
-                "Open the map to see it and follow official channels (Fire Brigade 115)."
+        if (isSatellite(nearest)) {
+            // UNCHANGED from 2.1.4 — satellite wording must not regress.
+            if (lang == "en") {
+                title = "⚠️ Fire approaching your area “${area.label}”"
+                val closer = if (movingCloser) " It's moving closer." else ""
+                body = "A fire was detected ~$km km ${nearest.compass} of “${area.label}”.$closer " +
+                    "Open the map to see it and follow official channels (Fire Brigade 115)."
+            } else {
+                title = "⚠️ Incendio vicino all'area «${area.label}»"
+                val closer = if (movingCloser) " Si sta avvicinando." else ""
+                body = "Rilevato un incendio a ~$km km a ${compassIt(nearest.compass)} da «${area.label}».$closer " +
+                    "Apri la mappa per vederlo e segui i canali ufficiali (Vigili del Fuoco 115)."
+            }
         } else {
-            title = "⚠️ Incendio vicino all'area «${area.label}»"
-            val closer = if (movingCloser) " Si sta avvicinando." else ""
-            body = "Rilevato un incendio a ~$km km a ${compassIt(nearest.compass)} da «${area.label}».$closer " +
-                "Apri la mappa per vederlo e segui i canali ufficiali (Vigili del Fuoco 115)."
+            val relay = origin == ORIGIN_GROUND_RELAY
+            if (lang == "en") {
+                title = "⚠️ Fire reported near your area “${area.label}”"
+                val closer = if (movingCloser) " It's moving closer." else ""
+                val who = if (relay) "A citizen report relayed from the ground" else "A citizen report"
+                body = "$who (verified) places a fire ~$km km ${nearest.compass} of “${area.label}”.$closer " +
+                    "This is an eyewitness report corroborated by other sources, not a satellite detection. " +
+                    "Open the map to see it and follow official channels (Fire Brigade 115)."
+            } else {
+                title = "⚠️ Incendio segnalato vicino all'area «${area.label}»"
+                val closer = if (movingCloser) " Si sta avvicinando." else ""
+                val who = if (relay) "Segnalazione di un cittadino via relè a terra" else "Segnalazione di un cittadino"
+                body = "$who (verificata): incendio a ~$km km a ${compassIt(nearest.compass)} da «${area.label}».$closer " +
+                    "È una segnalazione confermata da altre fonti, non un rilevamento satellitare. " +
+                    "Apri la mappa per vederla e segui i canali ufficiali (Vigili del Fuoco 115)."
+            }
         }
-        return PlannedNotification(CLASS_APPROACHING, true, title, body, "${area.id}:$CLASS_APPROACHING")
+        return PlannedNotification(
+            CLASS_APPROACHING, true, title, body, dedupeKeyFor(area, CLASS_APPROACHING, origin),
+        )
     }
 
     /** Distance: one decimal under 10 km, whole km above. */

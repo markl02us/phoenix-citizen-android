@@ -13,6 +13,8 @@ import com.phoenix.citizen.data.model.SignalRow
 import com.phoenix.citizen.data.model.SystemStatus
 import com.phoenix.citizen.data.model.UserFpFlagRequest
 import com.phoenix.citizen.data.model.UserFpFlagResponse
+import com.phoenix.citizen.data.model.WatchAreasSyncRequest
+import com.phoenix.citizen.data.model.WatchAreasSyncResponse
 import okhttp3.RequestBody
 import retrofit2.Response
 import retrofit2.http.Body
@@ -70,7 +72,25 @@ interface PhoenixApiV2 {
         @Query("approach_km") approachKm: Double,
         @Query("since_hours") sinceHours: Int = 24,
         @Query("limit") limit: Int = 500,
+        /**
+         * Opt in to citizen + ground-relay reports (status-gated server-side to
+         * cross_validated/confirmed). Required for a watch area to alert on a
+         * fire that only a citizen or a ground relay saw. Sent as 1 from 2.1.5+;
+         * older builds omit it and keep the satellite-only behaviour, because
+         * they have no wording for a non-satellite hit.
+         */
+        @Query("include_citizen") includeCitizen: Int = 1,
     ): Response<FiresNearResponse>
+
+    /**
+     * Push this device's watch areas and pull back the merged server truth in one
+     * round trip. Server is authoritative; the device keeps its DataStore copy as
+     * an offline cache so a failed sync never costs the user their alerts.
+     */
+    @POST("api/watch_areas_sync")
+    suspend fun watchAreasSync(
+        @Body body: WatchAreasSyncRequest,
+    ): Response<WatchAreasSyncResponse>
 
     // ────────────────────────── writes ──────────────────────────
 
