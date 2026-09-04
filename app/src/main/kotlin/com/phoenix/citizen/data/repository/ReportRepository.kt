@@ -158,16 +158,31 @@ class ReportRepository(
         return updated
     }
 
-    suspend fun fetchDetections(
+    /**
+     * Detections for a viewport, or NULL when the backend could not be reached.
+     *
+     * The distinction is the whole point. [fetchDetections] below collapses a failure into an
+     * empty list, which on the map is indistinguishable from "there are no fires" -- the one
+     * claim this app must never make without evidence. Callers that draw the map use this.
+     */
+    suspend fun fetchDetectionsOrNull(
         period: String,
         south: Double, west: Double, north: Double, east: Double
-    ): List<Detection> {
+    ): List<Detection>? {
         val bbox = "$south,$west,$north,$east"
         return try {
             val resp = api.detections(period, bbox)
-            resp.body()?.detections.orEmpty()
-        } catch (_: Throwable) { emptyList() }
+            // A non-2xx is a failure too. `body()` is null on an error response, and treating
+            // that as "no fires" is the same lie by a different route.
+            if (!resp.isSuccessful) null else resp.body()?.detections.orEmpty()
+        } catch (_: Throwable) { null }
     }
+
+    /** Legacy shape: failure and "no fires" are both an empty list. Prefer [fetchDetectionsOrNull]. */
+    suspend fun fetchDetections(
+        period: String,
+        south: Double, west: Double, north: Double, east: Double
+    ): List<Detection> = fetchDetectionsOrNull(period, south, west, north, east).orEmpty()
 
     suspend fun fetchSourceHealth(): SourceHealth? = try {
         api.sourceHealth().body()

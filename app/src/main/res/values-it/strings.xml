@@ -56,6 +56,7 @@
     <string name="map_legend_voted">Confermato</string>
     <string name="map_report_here">Segnala qui</string>
     <string name="map_loading">Caricamento rilevamenti…</string>
+    <string name="map_load_failed">Impossibile aggiornare — la mappa potrebbe non essere aggiornata. Questo non significa che non ci siano incendi.</string>
 
     <!-- History Screen -->
     <string name="history_title">Le mie segnalazioni</string>

@@ -56,6 +56,7 @@
     <string name="map_legend_voted">Voted</string>
     <string name="map_report_here">Report fire here</string>
     <string name="map_loading">Loading detections…</string>
+    <string name="map_load_failed">Could not refresh — the map may be out of date. This is not a report that there are no fires.</string>
 
     <!-- History Screen -->
     <string name="history_title">My reports</string>

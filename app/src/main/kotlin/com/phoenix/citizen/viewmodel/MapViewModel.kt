@@ -12,7 +12,12 @@ import kotlinx.coroutines.launch
 
 data class MapState(
     val detections: List<Detection> = emptyList(),
-    val loading: Boolean = false
+    val loading: Boolean = false,
+    /**
+     * The last load could not reach the backend. The detections above are then STALE, not
+     * absent — distinguishing the two is the point. See [MapStateReducer].
+     */
+    val loadFailed: Boolean = false,
 )
 
 class MapViewModel(app: Application) : AndroidViewModel(app) {
@@ -23,8 +28,11 @@ class MapViewModel(app: Application) : AndroidViewModel(app) {
     fun loadForViewport(south: Double, west: Double, north: Double, east: Double) {
         viewModelScope.launch {
             _state.value = _state.value.copy(loading = true)
-            val list = repo.fetchDetections("24h", south, west, north, east)
-            _state.value = MapState(detections = list, loading = false)
+            // null means the fetch FAILED. An empty list means it succeeded and there are no
+            // fires. Collapsing those two into `emptyList()` is what made a dropped connection
+            // paint a reassuring empty map.
+            val list = repo.fetchDetectionsOrNull("24h", south, west, north, east)
+            _state.value = MapStateReducer.reduce(_state.value, list)
         }
     }
 }

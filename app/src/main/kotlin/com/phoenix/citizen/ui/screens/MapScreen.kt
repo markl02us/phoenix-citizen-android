@@ -180,6 +180,19 @@ fun MapScreen(
                     .fillMaxWidth(),
                 style = MaterialTheme.typography.labelMedium
             )
+        } else if (state.loadFailed) {
+            // An empty map is a CLAIM -- "no fires here" -- and a failed load gives no basis for
+            // it. Previously a dropped connection produced exactly the same screen as a clean
+            // load with no detections, and it also wiped any fires already drawn. The markers
+            // shown now may be stale, so say so rather than letting the map speak for itself.
+            Text(
+                text = stringResource(R.string.map_load_failed),
+                modifier = Modifier
+                    .padding(12.dp)
+                    .fillMaxWidth(),
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.error,
+            )
         }
 
         longPressed?.let { (lat, lon) ->
