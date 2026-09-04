@@ -37,8 +37,24 @@ class AreaAlertChecker(
     private val sync: WatchAreaSyncRepository = WatchAreaSyncRepository(store, prefs, api),
 ) {
 
-    data class AreaResult(val label: String, val inside: Int, val approaching: Int, val posted: Int)
-    data class CheckSummary(val ranAreas: Int, val posted: Int, val results: List<AreaResult>)
+    /**
+     * One area's outcome. [checked] false means the server could not be asked -- the counts are
+     * then meaningless and must not be shown as if they were zero.
+     */
+    data class AreaResult(
+        val label: String,
+        val inside: Int,
+        val approaching: Int,
+        val posted: Int,
+        val checked: Boolean = true,
+    )
+    data class CheckSummary(
+        val ranAreas: Int,
+        val posted: Int,
+        val results: List<AreaResult>,
+        /** Areas the server could not be asked about. Never folded into "all clear". */
+        val failedAreas: Int = 0,
+    )
 
     /**
      * @param force when true, runs even if the global push toggle is off (used by
@@ -60,9 +76,18 @@ class AreaAlertChecker(
         val areas = store.getAreas().filter { it.enabled }
 
         var totalPosted = 0
+        var failed = 0
         val results = ArrayList<AreaResult>(areas.size)
 
         for (area in areas) {
+            // A FAILED CHECK IS NOT A CLEAR CHECK. This used to `continue`, which dropped the
+            // area from `results` entirely while `ranAreas` still counted it -- and the screen
+            // joins `results` into a string, so N areas and zero results rendered as literally
+            // nothing. Not an error, not "all clear": a blank space.
+            //
+            // That is live today, not hypothetical. /api/fires_near 404s in production (the
+            // deployed Worker predates the route), so every area fails and every user pressing
+            // "Check now" sees an empty panel where a fire warning would go.
             val resp = try {
                 val r = api.firesNear(
                     lat = area.lat,
@@ -73,7 +98,12 @@ class AreaAlertChecker(
                 if (r.isSuccessful) r.body() else null
             } catch (_: Throwable) {
                 null
-            } ?: continue
+            }
+            if (resp == null) {
+                failed++
+                results.add(AreaResult(area.label, 0, 0, 0, checked = false))
+                continue
+            }
 
             val prior = store.getState(area.id)
             val plan = AreaAlertLogic.plan(
@@ -96,7 +126,7 @@ class AreaAlertChecker(
             results.add(AreaResult(area.label, resp.counts.inside, resp.counts.approaching, posted))
         }
 
-        return CheckSummary(areas.size, totalPosted, results)
+        return CheckSummary(areas.size, totalPosted, results, failed)
     }
 
     private fun canPostNotifications(): Boolean =

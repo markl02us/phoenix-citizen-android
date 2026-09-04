@@ -188,17 +188,17 @@ fun AreaAlertsScreen(vm: AreaAlertsViewModel = viewModel()) {
                 val insideLbl = stringResource(R.string.alerts_inside)
                 val approachingLbl = stringResource(R.string.alerts_approaching)
                 val clearLbl = stringResource(R.string.alerts_check_clear)
-                val summary = if (s.ranAreas == 0) {
-                    noneLbl
-                } else {
-                    s.results.joinToString("\n") { r ->
-                        if (r.inside == 0 && r.approaching == 0) {
-                            "• ${r.label}: $clearLbl"
-                        } else {
-                            "• ${r.label}: ${r.inside} $insideLbl, ${r.approaching} $approachingLbl"
-                        }
-                    }
-                }
+                val failedLbl = stringResource(R.string.alerts_check_failed)
+                // The decision itself is in AreaCheckSummaryText, where it can be tested
+                // without a Context. It was wrong here for as long as it was untestable.
+                val summary = com.phoenix.citizen.alerts.AreaCheckSummaryText.render(
+                    summary = s,
+                    none = noneLbl,
+                    clear = clearLbl,
+                    inside = insideLbl,
+                    approaching = approachingLbl,
+                    failed = failedLbl,
+                )
                 Text(summary, style = MaterialTheme.typography.bodyMedium)
             }
         }

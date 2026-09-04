@@ -131,6 +131,7 @@
     <string name="alerts_paused">Avvisi in pausa. Riattivali per essere avvisato sulle tue aree.</string>
     <string name="alerts_resume">Riattiva avvisi</string>
     <string name="alerts_check_clear">tutto tranquillo, nessun incendio</string>
+    <string name="alerts_check_failed">impossibile verificare — nessuna risposta dal server</string>
     <string name="alerts_delete_title">Eliminare quest\'area?</string>
     <string name="alerts_delete_confirm">Smettere di sorvegliare «%1$s»? Potrai sempre aggiungerla di nuovo.</string>
 

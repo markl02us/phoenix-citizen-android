@@ -131,6 +131,7 @@
     <string name="alerts_paused">Alerts are paused. Resume to be notified about your areas.</string>
     <string name="alerts_resume">Resume alerts</string>
     <string name="alerts_check_clear">all clear, no fires</string>
+    <string name="alerts_check_failed">could not check — no answer from the server</string>
     <string name="alerts_delete_title">Delete this area?</string>
     <string name="alerts_delete_confirm">Stop watching “%1$s”? You can always add it again later.</string>
 
