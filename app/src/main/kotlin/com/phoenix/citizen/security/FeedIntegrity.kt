@@ -1,142 +1,149 @@
 package com.phoenix.citizen.security
 
-import android.os.Build
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.withContext
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.intOrNull
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.longOrNull
+import okhttp3.OkHttpClient
+import okhttp3.Request
 import org.bouncycastle.crypto.params.Ed25519PublicKeyParameters
-import org.bouncycastle.crypto.params.ParametersWithContext
-import org.bouncycastle.crypto.signers.Ed25519Signer
 import org.bouncycastle.crypto.params.MLDSAParameters
 import org.bouncycastle.crypto.params.MLDSAPublicKeyParameters
+import org.bouncycastle.crypto.params.ParametersWithContext
+import org.bouncycastle.crypto.signers.Ed25519Signer
 import org.bouncycastle.crypto.signers.MLDSASigner
 import java.security.MessageDigest
 import java.util.Base64
 
 /**
- * Checks the detached signature that PHOENIX puts on the exact bytes of a feed response.
+ * Checks the PHOENIX signed detections feed (GET /api/detections/signed).
  *
- * Header (one line):  X-PQC-Integrity: v=1; alg=ML-DSA-65; kid=<16 hex>; ctx=<ctx>; sig=<base64>
- *                                      [; ed25519-kid=<16 hex>; ed25519=<base64>]
- * kid = first 16 hex chars of SHA-256 over the raw public key. The signed message is the
- * response body exactly as received (no JSON re-serialisation).
+ * Format (same as cf_edge/src/feed_verify.ts and the phoenix-outcome grader): header X-PQC-Integrity =
+ * base64(UTF-8 JSON PDL-PQC-SIG/2 envelope), alg id-MLDSA65-Ed25519-SHA512, the RFC 10073 composite.
+ * ML-DSA-65 (context = label) AND Ed25519 over
+ *   M' = "CompositeAlgorithmSignatures2025" || label || len(ctx) || ctx || SHA-512(manifest)
+ * and the manifest carries SHA-512 + length of the exact body bytes. Both halves must verify.
  *
- * The check never blocks the feed: fires are shown whatever the verdict. A public-safety map
- * that goes blank because a signer failed is worse than one marked "not verified".
+ * Bouncy Castle's lightweight API is used on every Android version: the platform JCA "ML-DSA" signature
+ * (API 37) has no way to pass the composite label as the ML-DSA context.
+ *
+ * The check never hides or blocks fires. It reports whether PHOENIX's signed feed is genuine.
  */
 object FeedIntegrity {
 
     const val HEADER = "X-PQC-Integrity"
+    const val SIGNED_PATH = "api/detections/signed"
+    const val EXPECT_CTX = "phoenix.detections"
+    private const val ALG = "id-MLDSA65-Ed25519-SHA512"
+    private val LABEL = "COMPSIG-MLDSA65-Ed25519-SHA512".toByteArray(Charsets.US_ASCII)
+    private val PREFIX = "CompositeAlgorithmSignatures2025".toByteArray(Charsets.US_ASCII)
+    private const val MPK = 1952; private const val MSIG = 3309; private const val TPK = 32; private const val TSIG = 64
+    private val FIELDS = setOf("pdl_pqc_sig", "alg", "kid", "ctx", "signed_at", "signer", "payload_sha512", "payload_len", "meta", "sig")
+    private val CTRL = Regex("[\\x00-\\x1f\\x7f-\\x9f  ]")
 
-    enum class Verdict { NOT_CHECKED, VERIFIED, UNSIGNED, INVALID, UNKNOWN_KEY, ERROR }
+    enum class Verdict { NOT_CHECKED, VALID, UNSIGNED, INVALID, UNTRUSTED_KEY, WRONG_CONTEXT, MALFORMED, REVOKED, BLIND }
 
     data class Result(
         val verdict: Verdict,
         val detail: String,
-        val engine: String? = null,
         val kid: String? = null,
-        val hybrid: Boolean = false,
+        val signedAt: String? = null,
     )
 
-    /** Contexts the publisher may use. The header names one; anything else is refused. */
-    val ALLOWED_CONTEXTS = setOf("phoenix-feed-v1", "pdl-feed-v1", "")
-
-    /** PHOENIX publisher ML-DSA-65 key, kid 679290db44537124 (1952-byte raw public key). */
-    private val PINNED_MLDSA65: Map<String, ByteArray> by lazy {
-        val pk = Base64.getDecoder().decode(PinnedKeys.PHOENIX_MLDSA65_B64)
-        mapOf(kidOf(pk) to pk)
-    }
-
-    /** Ed25519 keys for the classical leg. Empty until PHOENIX publishes one. */
-    private val PINNED_ED25519: Map<String, ByteArray> by lazy {
-        PinnedKeys.PHOENIX_ED25519_B64.map { Base64.getDecoder().decode(it) }.associateBy { kidOf(it) }
-    }
-
-    private val _last = MutableStateFlow(Result(Verdict.NOT_CHECKED, "no feed fetched yet"))
+    private val _last = MutableStateFlow(Result(Verdict.NOT_CHECKED, "not checked yet"))
     val last: StateFlow<Result> = _last
 
-    fun publish(r: Result) { _last.value = r }
+    private val json = Json { ignoreUnknownKeys = false }
 
-    fun kidOf(pk: ByteArray): String =
-        MessageDigest.getInstance("SHA-256").digest(pk).joinToString("") { "%02x".format(it) }.take(16)
+    /** Fetch the signed feed and record the verdict. A failed fetch is BLIND, never a pass. */
+    suspend fun refresh(client: OkHttpClient, baseUrl: String): Result = withContext(Dispatchers.IO) {
+        val r = try {
+            client.newCall(Request.Builder().url(baseUrl.trimEnd('/') + "/" + SIGNED_PATH).build()).execute().use { resp ->
+                if (!resp.isSuccessful) Result(Verdict.BLIND, "HTTP ${resp.code}")
+                else check(resp.body?.bytes() ?: ByteArray(0), resp.header(HEADER))
+            }
+        } catch (e: Exception) {
+            Result(Verdict.BLIND, "fetch failed: ${e.javaClass.simpleName}")
+        }
+        _last.value = r
+        r
+    }
 
-    fun parseHeader(h: String): Map<String, String> =
-        h.split(';').mapNotNull { part ->
-            val i = part.indexOf('=')
-            if (i <= 0) null else part.substring(0, i).trim().lowercase() to part.substring(i + 1).trim()
-        }.toMap()
-
-    /** Verify [body] against [header]. Pure: no state is touched. */
+    /** Pure check of [body] against the [header] value. */
     fun check(
         body: ByteArray,
         header: String?,
-        mldsaKeys: Map<String, ByteArray> = PINNED_MLDSA65,
-        edKeys: Map<String, ByteArray> = PINNED_ED25519,
+        keys: List<PinnedKeys.FeedKey> = PinnedKeys.PHOENIX_FEED_KEYS,
+        expectCtx: String = EXPECT_CTX,
     ): Result {
-        if (header.isNullOrBlank()) return Result(Verdict.UNSIGNED, "no $HEADER header")
-        return try {
-            val f = parseHeader(header)
-            if (f["v"] != "1") return Result(Verdict.ERROR, "unsupported header version ${f["v"]}")
-            if (f["alg"] != "ML-DSA-65") return Result(Verdict.ERROR, "unsupported alg ${f["alg"]}")
-            val ctx = f["ctx"] ?: ""
-            if (ctx !in ALLOWED_CONTEXTS) return Result(Verdict.INVALID, "context not allowed")
-            val kid = f["kid"] ?: return Result(Verdict.ERROR, "no kid")
-            val pk = mldsaKeys[kid] ?: return Result(Verdict.UNKNOWN_KEY, "kid $kid is not pinned", kid = kid)
-            val sig = Base64.getDecoder().decode(f["sig"] ?: return Result(Verdict.ERROR, "no sig"))
-            val (ok, engine) = verifyMlDsa65(pk, body, sig, ctx)
-            if (!ok) return Result(Verdict.INVALID, "ML-DSA-65 signature does not match the bytes", engine, kid)
-
-            val edSigB64 = f["ed25519"]
-            var hybrid = false
-            if (edSigB64 != null) {
-                val edKid = f["ed25519-kid"] ?: return Result(Verdict.ERROR, "ed25519 without kid", engine, kid)
-                val edPk = edKeys[edKid]
-                if (edPk != null) {
-                    if (!verifyEd25519(edPk, body, Base64.getDecoder().decode(edSigB64))) {
-                        return Result(Verdict.INVALID, "Ed25519 signature does not match the bytes", engine, kid)
-                    }
-                    hybrid = true
-                }
+        if (header.isNullOrBlank() || header == "UNSIGNED") return Result(Verdict.UNSIGNED, "server marked the feed UNSIGNED")
+        if (header == "NONE") return Result(Verdict.UNSIGNED, "no signed feed published yet")
+        val e: JsonObject
+        val kid: String; val ctx: String; val signedAt: String; val sha: String; val len: Long; val sigB64: String
+        val manifest: ByteArray
+        try {
+            e = json.parseToJsonElement(String(Base64.getDecoder().decode(header), Charsets.UTF_8)).jsonObject
+            for (k in e.keys) require(k in FIELDS) { "unknown field $k" }
+            require((e["pdl_pqc_sig"] as? JsonPrimitive)?.intOrNull == 2) { "not a pdl_pqc_sig/2 envelope" }
+            fun str(k: String): String = (e[k] as? JsonPrimitive)?.takeIf { it.isString }?.content ?: error("missing $k")
+            require(str("alg") == ALG) { "alg" }
+            kid = str("kid"); ctx = str("ctx"); signedAt = str("signed_at"); sha = str("payload_sha512"); sigB64 = str("sig")
+            val signer = str("signer")
+            len = (e["payload_len"] as? JsonPrimitive)?.takeIf { !it.isString }?.longOrNull ?: error("payload_len")
+            require(Regex("^[0-9a-f]{32}$").matches(kid) && Regex("^[0-9a-f]{128}$").matches(sha)) { "kid/sha512 format" }
+            require(len >= 0) { "payload_len" }
+            require(Regex("^[a-z0-9][a-z0-9._-]{0,63}$").matches(ctx)) { "ctx" }
+            require(!CTRL.containsMatchIn(signer)) { "signer" }
+            require(Regex("^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$").matches(signedAt)) { "signed_at" }
+            val meta = (e["meta"] as? JsonObject) ?: error("meta")
+            val metaLines = meta.keys.sorted().map { k ->
+                val v = (meta[k] as? JsonPrimitive)?.takeIf { it.isString }?.content ?: error("meta entry")
+                require(Regex("^[a-z0-9_]{1,32}$").matches(k) && !CTRL.containsMatchIn(v)) { "meta entry" }
+                "meta.$k=$v"
             }
-            Result(Verdict.VERIFIED, if (hybrid) "ML-DSA-65 + Ed25519" else "ML-DSA-65", engine, kid, hybrid)
-        } catch (e: Exception) {
-            Result(Verdict.ERROR, "${e.javaClass.simpleName}: ${e.message}")
+            val lines = listOf("PDL-PQC-SIG/2", "alg=$ALG", "kid=$kid", "ctx=$ctx", "signed_at=$signedAt",
+                "signer=$signer", "payload_sha512=$sha", "payload_len=$len") + metaLines
+            manifest = (lines.joinToString("\n") + "\n").toByteArray(Charsets.UTF_8)
+        } catch (ex: Exception) {
+            return Result(Verdict.MALFORMED, ex.message?.take(200) ?: ex.javaClass.simpleName)
         }
-    }
-
-    /**
-     * ML-DSA-65. Android 17 (API 37) exposes ML-DSA through the platform provider, but the JCA
-     * Signature API carries no context string, so the platform is used only for an empty context.
-     * Every other case, and every older Android, uses Bouncy Castle's lightweight API.
-     */
-    private fun verifyMlDsa65(pk: ByteArray, msg: ByteArray, sig: ByteArray, ctx: String): Pair<Boolean, String> {
-        if (ctx.isEmpty() && sdkInt() >= 37) {
-            platformMlDsa(pk, msg, sig)?.let { return it to "platform" }
+        val key = keys.firstOrNull { it.kid == kid && it.alg == ALG }
+            ?: return Result(Verdict.UNTRUSTED_KEY, "signed by a key the app does not pin", kid, signedAt)
+        if (ctx != expectCtx) return Result(Verdict.WRONG_CONTEXT, "ctx $ctx", kid, signedAt)
+        val pub: ByteArray; val sig: ByteArray
+        try {
+            pub = Base64.getDecoder().decode(key.pubB64); sig = Base64.getDecoder().decode(sigB64)
+            require(pub.size == MPK + TPK && sig.size == MSIG + TSIG) { "key/signature length" }
+        } catch (ex: Exception) {
+            return Result(Verdict.MALFORMED, ex.message ?: "base64", kid, signedAt)
         }
-        val s = MLDSASigner()
-        val pub = MLDSAPublicKeyParameters(MLDSAParameters.ml_dsa_65, pk)
-        s.init(false, if (ctx.isEmpty()) pub else ParametersWithContext(pub, ctx.toByteArray(Charsets.UTF_8)))
-        s.update(msg, 0, msg.size)
-        return s.verifySignature(sig) to "bouncycastle"
+        val digest = MessageDigest.getInstance("SHA-512").digest(body).joinToString("") { "%02x".format(it) }
+        if (body.size.toLong() != len || digest != sha) {
+            return Result(Verdict.INVALID, "the bytes served do not match the signature", kid, signedAt)
+        }
+        val ph = MessageDigest.getInstance("SHA-512").digest(manifest)
+        val ctxB = ctx.toByteArray(Charsets.UTF_8)
+        val mp = PREFIX + LABEL + byteArrayOf(ctxB.size.toByte()) + ctxB + ph
+        val okM = try {
+            MLDSASigner().run {
+                init(false, ParametersWithContext(MLDSAPublicKeyParameters(MLDSAParameters.ml_dsa_65, pub.copyOfRange(0, MPK)), LABEL))
+                update(mp, 0, mp.size); verifySignature(sig.copyOfRange(0, MSIG))
+            }
+        } catch (ex: Exception) { return Result(Verdict.BLIND, "ML-DSA-65 verify threw: ${ex.javaClass.simpleName}", kid, signedAt) }
+        val okT = try {
+            Ed25519Signer().run {
+                init(false, Ed25519PublicKeyParameters(pub, MPK))
+                update(mp, 0, mp.size); verifySignature(sig.copyOfRange(MSIG, MSIG + TSIG))
+            }
+        } catch (ex: Exception) { return Result(Verdict.BLIND, "Ed25519 verify threw: ${ex.javaClass.simpleName}", kid, signedAt) }
+        if (!okM || !okT) return Result(Verdict.INVALID, "composite check failed (ml-dsa $okM, ed25519 $okT)", kid, signedAt)
+        if (key.status == "revoked") return Result(Verdict.REVOKED, "genuine signature by a revoked key", kid, signedAt)
+        return Result(Verdict.VALID, "ML-DSA-65 + Ed25519", kid, signedAt)
     }
-
-    private fun platformMlDsa(pk: ByteArray, msg: ByteArray, sig: ByteArray): Boolean? = try {
-        // SubjectPublicKeyInfo for id-ml-dsa-65 (2.16.840.1.101.3.4.3.18), 1952-byte key.
-        val prefix = byteArrayOf(
-            0x30, 0x82.toByte(), 0x07, 0xb2.toByte(), 0x30, 0x0b, 0x06, 0x09, 0x60, 0x86.toByte(), 0x48, 0x01,
-            0x65, 0x03, 0x04, 0x03, 0x12, 0x03, 0x82.toByte(), 0x07, 0xa1.toByte(), 0x00,
-        )
-        val kf = java.security.KeyFactory.getInstance("ML-DSA")
-        val key = kf.generatePublic(java.security.spec.X509EncodedKeySpec(prefix + pk))
-        val v = java.security.Signature.getInstance("ML-DSA")
-        v.initVerify(key); v.update(msg); v.verify(sig)
-    } catch (_: Exception) { null }
-
-    private fun verifyEd25519(pk: ByteArray, msg: ByteArray, sig: ByteArray): Boolean {
-        val s = Ed25519Signer()
-        s.init(false, Ed25519PublicKeyParameters(pk, 0))
-        s.update(msg, 0, msg.size)
-        return s.verifySignature(sig)
-    }
-
-    private fun sdkInt(): Int = try { Build.VERSION.SDK_INT } catch (_: Throwable) { 0 }
 }
