@@ -141,9 +141,14 @@ fun SettingsScreen(vm: SettingsViewModel = viewModel()) {
                 }
             }
             androidx.compose.runtime.LaunchedEffect(Unit) { check() }
+            val mapFires by com.phoenix.citizen.security.FeedCoverage.mapFires.collectAsState()
+            val age = fi.ageSeconds?.let { com.phoenix.citizen.security.FeedCoverage.formatAge(it) } ?: "?"
             Text(
                 when (fi.verdict) {
-                    Verdict.VALID -> stringResource(R.string.feed_sig_verified, fi.signedAt ?: "?")
+                    Verdict.VALID -> stringResource(R.string.feed_sig_verified, fi.signedAt ?: "?", age)
+                    Verdict.STALE -> if ((fi.ageSeconds ?: 0L) < 0L)
+                        stringResource(R.string.feed_sig_future, fi.signedAt ?: "?", age)
+                        else stringResource(R.string.feed_sig_stale, fi.signedAt ?: "?", age)
                     Verdict.UNSIGNED -> stringResource(R.string.feed_sig_unsigned)
                     Verdict.INVALID -> stringResource(R.string.feed_sig_invalid)
                     Verdict.UNTRUSTED_KEY -> stringResource(R.string.feed_sig_unknown_key)
@@ -152,6 +157,20 @@ fun SettingsScreen(vm: SettingsViewModel = viewModel()) {
                     Verdict.WRONG_CONTEXT, Verdict.MALFORMED -> stringResource(R.string.feed_sig_error)
                     Verdict.NOT_CHECKED -> stringResource(R.string.feed_sig_not_checked)
                 }
+            )
+            // What the signature does NOT cover: the map's own (unsigned) feed. Never hides a fire.
+            val verified = fi.verifiedFires
+            val mf = mapFires
+            Text(
+                when {
+                    verified == null -> stringResource(R.string.feed_cov_no_verified)
+                    mf == null -> stringResource(R.string.feed_cov_map_not_loaded)
+                    else -> com.phoenix.citizen.security.FeedCoverage.compare(mf, verified).let { c ->
+                        stringResource(R.string.feed_cov_count, c.covered, c.total) +
+                            (if (c.positionMismatch > 0) " " + stringResource(R.string.feed_cov_pos_mismatch, c.positionMismatch) else "")
+                    }
+                },
+                style = MaterialTheme.typography.bodySmall
             )
             Text("${fi.verdict} · ${fi.detail}" + (fi.kid?.let { " · kid ${it.take(16)}" } ?: ""),
                 style = MaterialTheme.typography.labelSmall)

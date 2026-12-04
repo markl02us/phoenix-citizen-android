@@ -153,7 +153,7 @@
     <!-- About -->
     <string name="about_credits">PHOENIX è un progetto di ricerca per il rilevamento incendi. Le segnalazioni cittadine aiutano a confermare i rilevamenti satellitari più rapidamente.</string>
     <string name="settings_feed_sig">Dati firmati PHOENIX (post-quantistica)</string>
-    <string name="feed_sig_verified">Autentici: firmati da PHOENIX (ML-DSA-65 + Ed25519) alle %1$s UTC</string>
+    <string name="feed_sig_verified">Verificata: la copia firmata del feed pubblicata da PHOENIX (ML-DSA-65 + Ed25519), firmata alle %1$s UTC, %2$s fa. Il controllo vale solo per quella copia; la mappa carica un feed separato, non firmato.</string>
     <string name="feed_sig_unsigned">Al momento il server non firma i dati</string>
     <string name="feed_sig_invalid">La firma NON corrisponde. Gli incendi restano visibili; valutali con cautela.</string>
     <string name="feed_sig_unknown_key">Firmati con una chiave che questa app non conosce</string>
@@ -161,4 +161,10 @@
     <string name="feed_sig_not_checked">Non ancora verificata</string>
     <string name="feed_sig_revoked">Firmati con una chiave revocata da PHOENIX</string>
     <string name="feed_sig_blind">Impossibile verificare (connessione assente?)</string>
+    <string name="feed_sig_stale">La copia firmata è autentica ma vecchia (firmata alle %1$s UTC, %2$s fa), quindi non vale come verificata. Gli incendi sulla mappa restano visibili.</string>
+    <string name="feed_sig_future">La copia firmata è datata %2$s nel futuro (%1$s UTC). Controlla l\'orologio del telefono. Non vale come verificata.</string>
+    <string name="feed_cov_count">%1$d incendi su %2$d sulla mappa sono nella copia verificata (stesso id e posizione).</string>
+    <string name="feed_cov_pos_mismatch">Altri %1$d hanno lo stesso id ma una posizione diversa.</string>
+    <string name="feed_cov_no_verified">Nessuna copia verificata al momento: gli incendi sulla mappa non vengono confrontati. Restano comunque visibili.</string>
+    <string name="feed_cov_map_not_loaded">Apri la mappa per confrontarne gli incendi con la copia verificata.</string>
 </resources>

@@ -26,10 +26,54 @@ class FeedIntegrityTest {
         return b64.encodeToString(JsonObject(m).toString().toByteArray())
     }
 
+    /** The fixture's signed_at, epoch ms. Checks of the fixture run on a clock set relative to it. */
+    private val signedAtMs = java.time.Instant.parse("2026-12-04T01:58:36Z").toEpochMilli()
+    private fun at(offsetS: Long) = signedAtMs + offsetS * 1000
+
     @Test fun liveSignedFeedVerifies() {
-        val r = FeedIntegrity.check(body, hdr)
+        // Clock pinned one minute after signing: the fixture is a capture, so on the real clock it is
+        // (correctly) STALE. See capturedFeedOnTheRealClockIsStale.
+        val r = FeedIntegrity.check(body, hdr, nowMs = at(60))
         assertEquals(r.detail, Verdict.VALID, r.verdict)
         assertEquals("a995fec5d00351cbc5ae4df737ffbdd3", r.kid)
+        assertEquals(60L, r.ageSeconds)
+        assertEquals(917, r.verifiedFires!!.size)
+    }
+
+    // ---- freshness: a genuine signature on an old document is a replay ----
+
+    @Test fun twoHourOldGenuineFeedIsStaleNotValid() {
+        val r = FeedIntegrity.check(body, hdr, nowMs = at(2 * 3600))
+        assertEquals(r.detail, Verdict.STALE, r.verdict)
+        assertEquals(7200L, r.ageSeconds)
+        assert(r.detail.contains("2 h 0 min")) { r.detail }
+        assertEquals(null, r.verifiedFires)
+    }
+
+    @Test fun ageLimitIsThirtyMinutes() {
+        assertEquals(Verdict.VALID, FeedIntegrity.check(body, hdr, nowMs = at(30 * 60)).verdict)
+        assertEquals(Verdict.STALE, FeedIntegrity.check(body, hdr, nowMs = at(30 * 60 + 1)).verdict)
+    }
+
+    @Test fun futureDatedFeedIsStaleNotValid() {
+        val r = FeedIntegrity.check(body, hdr, nowMs = at(-10 * 60))
+        assertEquals(r.detail, Verdict.STALE, r.verdict)
+        assertEquals(-600L, r.ageSeconds)
+        assert(r.detail.contains("future")) { r.detail }
+    }
+
+    @Test fun smallClockSkewIsTolerated() {
+        assertEquals(Verdict.VALID, FeedIntegrity.check(body, hdr, nowMs = at(-5 * 60)).verdict)
+        assertEquals(Verdict.STALE, FeedIntegrity.check(body, hdr, nowMs = at(-5 * 60 - 1)).verdict)
+    }
+
+    @Test fun capturedFeedOnTheRealClockIsStale() =
+        // A replay of the 2026-12-04 capture, checked on the device clock, must never read VALID.
+        assertEquals(Verdict.STALE, FeedIntegrity.check(body, hdr).verdict)
+
+    @Test fun tamperedOldFeedIsInvalidNotStale() {
+        val t = body.copyOf(); t[5000] = (t[5000].toInt() xor 1).toByte()
+        assertEquals(Verdict.INVALID, FeedIntegrity.check(t, hdr, nowMs = at(2 * 3600)).verdict)
     }
 
     @Test fun oneByteTamperIsInvalid() {

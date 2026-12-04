@@ -33,6 +33,8 @@ class MapViewModel(app: Application) : AndroidViewModel(app) {
             // paint a reassuring empty map.
             val list = repo.fetchDetectionsOrNull("24h", south, west, north, east)
             _state.value = MapStateReducer.reduce(_state.value, list)
+            // Lets Settings say how many map fires are in PHOENIX's verified signed copy. Display only.
+            if (list != null) com.phoenix.citizen.security.FeedCoverage.publishMap(list)
         }
     }
 }

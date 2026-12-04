@@ -153,7 +153,7 @@
     <!-- About -->
     <string name="about_credits">PHOENIX is a wildfire-detection research project. Citizen reports help confirm satellite detections faster.</string>
     <string name="settings_feed_sig">PHOENIX signed feed (post-quantum)</string>
-    <string name="feed_sig_verified">Genuine: signed by PHOENIX (ML-DSA-65 + Ed25519) at %1$s UTC</string>
+    <string name="feed_sig_verified">Verified: the signed copy of the feed that PHOENIX publishes (ML-DSA-65 + Ed25519), signed %1$s UTC, %2$s ago. This checks that copy only; the map loads a separate, unsigned feed.</string>
     <string name="feed_sig_unsigned">The server has not signed the feed right now</string>
     <string name="feed_sig_invalid">Signature does NOT match. Fires are still shown; treat them with care.</string>
     <string name="feed_sig_unknown_key">Signed with a key this app does not know</string>
@@ -161,4 +161,10 @@
     <string name="feed_sig_not_checked">Not checked yet</string>
     <string name="feed_sig_revoked">Signed with a key PHOENIX has revoked</string>
     <string name="feed_sig_blind">Could not check (no connection?)</string>
+    <string name="feed_sig_stale">The signed copy is genuine but old (signed %1$s UTC, %2$s ago), so it does not count as verified. Fires on the map are still shown.</string>
+    <string name="feed_sig_future">The signed copy is dated %2$s in the future (%1$s UTC). Check the phone\'s clock. Not counted as verified.</string>
+    <string name="feed_cov_count">%1$d of %2$d fires on the map are in the verified copy (same id and position).</string>
+    <string name="feed_cov_pos_mismatch">%1$d more have the same id but a different position.</string>
+    <string name="feed_cov_no_verified">No verified copy right now, so the fires on the map are not compared with it. They are still shown.</string>
+    <string name="feed_cov_map_not_loaded">Open the map to compare its fires with the verified copy.</string>
 </resources>

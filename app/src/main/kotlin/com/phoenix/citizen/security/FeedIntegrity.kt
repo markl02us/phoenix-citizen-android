@@ -33,7 +33,14 @@ import java.util.Base64
  * Bouncy Castle's lightweight API is used on every Android version: the platform JCA "ML-DSA" signature
  * (API 37) has no way to pass the composite label as the ML-DSA context.
  *
- * The check never hides or blocks fires. It reports whether PHOENIX's signed feed is genuine.
+ * The check never hides or blocks fires. It reports whether PHOENIX's signed copy of the feed is genuine
+ * AND fresh. It says nothing by itself about the fires on the map: the map loads the separate, unsigned
+ * /api/detections. [FeedCoverage] compares the two and reports how many map fires the verified copy holds.
+ *
+ * Freshness: a genuine signature on an old document is a replay, not a live feed. signed_at is inside the
+ * signed manifest, so it cannot be edited without breaking the signature; it is compared with the device
+ * clock. Older than [MAX_AGE_S] (30 min, the phoenix-outcome grader's STALE_MIN) or more than
+ * [MAX_FUTURE_S] ahead of the clock -> STALE, never VALID.
  */
 object FeedIntegrity {
 
@@ -45,15 +52,23 @@ object FeedIntegrity {
     private val PREFIX = "CompositeAlgorithmSignatures2025".toByteArray(Charsets.US_ASCII)
     private const val MPK = 1952; private const val MSIG = 3309; private const val TPK = 32; private const val TSIG = 64
     private val FIELDS = setOf("pdl_pqc_sig", "alg", "kid", "ctx", "signed_at", "signer", "payload_sha512", "payload_len", "meta", "sig")
+    /** Same bound as the phoenix-outcome grader (STALE_MIN = 30). */
+    const val MAX_AGE_S = 30L * 60
+    /** Clock skew allowed before a signed_at counts as future-dated. */
+    const val MAX_FUTURE_S = 5L * 60
     private val CTRL = Regex("[\\x00-\\x1f\\x7f-\\x9f  ]")
 
-    enum class Verdict { NOT_CHECKED, VALID, UNSIGNED, INVALID, UNTRUSTED_KEY, WRONG_CONTEXT, MALFORMED, REVOKED, BLIND }
+    enum class Verdict { NOT_CHECKED, VALID, UNSIGNED, INVALID, UNTRUSTED_KEY, WRONG_CONTEXT, MALFORMED, REVOKED, STALE, BLIND }
 
     data class Result(
         val verdict: Verdict,
         val detail: String,
         val kid: String? = null,
         val signedAt: String? = null,
+        /** Device clock minus signed_at, seconds, at check time. Negative = dated in the future. */
+        val ageSeconds: Long? = null,
+        /** Fires in the verified copy (id -> lat/lon). Only set for VALID; never for anything unverified. */
+        val verifiedFires: Map<String, FeedCoverage.Pos>? = null,
     )
 
     private val _last = MutableStateFlow(Result(Verdict.NOT_CHECKED, "not checked yet"))
@@ -81,6 +96,7 @@ object FeedIntegrity {
         header: String?,
         keys: List<PinnedKeys.FeedKey> = PinnedKeys.PHOENIX_FEED_KEYS,
         expectCtx: String = EXPECT_CTX,
+        nowMs: Long = System.currentTimeMillis(),
     ): Result {
         if (header.isNullOrBlank() || header == "UNSIGNED") return Result(Verdict.UNSIGNED, "server marked the feed UNSIGNED")
         if (header == "NONE") return Result(Verdict.UNSIGNED, "no signed feed published yet")
@@ -144,6 +160,14 @@ object FeedIntegrity {
         } catch (ex: Exception) { return Result(Verdict.BLIND, "Ed25519 verify threw: ${ex.javaClass.simpleName}", kid, signedAt) }
         if (!okM || !okT) return Result(Verdict.INVALID, "composite check failed (ml-dsa $okM, ed25519 $okT)", kid, signedAt)
         if (key.status == "revoked") return Result(Verdict.REVOKED, "genuine signature by a revoked key", kid, signedAt)
-        return Result(Verdict.VALID, "ML-DSA-65 + Ed25519", kid, signedAt)
+        val age = nowMs / 1000 - java.time.Instant.parse(signedAt).epochSecond
+        if (age > MAX_AGE_S) {
+            return Result(Verdict.STALE, "genuine but signed ${FeedCoverage.formatAge(age)} ago (limit ${MAX_AGE_S / 60} min)", kid, signedAt, age)
+        }
+        if (-age > MAX_FUTURE_S) {
+            return Result(Verdict.STALE, "genuine but dated ${FeedCoverage.formatAge(-age)} in the future (device clock?)", kid, signedAt, age)
+        }
+        val fires = try { FeedCoverage.parseRows(body) } catch (_: Exception) { null }
+        return Result(Verdict.VALID, "ML-DSA-65 + Ed25519", kid, signedAt, age, fires)
     }
 }
