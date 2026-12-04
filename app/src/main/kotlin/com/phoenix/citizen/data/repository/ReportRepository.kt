@@ -8,9 +8,12 @@ import com.phoenix.citizen.data.db.ReportDao
 import com.phoenix.citizen.data.db.ReportEntity
 import com.phoenix.citizen.data.model.CitizenReportPost
 import com.phoenix.citizen.data.model.Detection
-import com.phoenix.citizen.data.model.SourceHealth
+import com.phoenix.citizen.data.model.BackendStatus
+import com.phoenix.citizen.data.model.BackendStatusCheck
 import com.phoenix.citizen.util.IntegrityProvider
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.withContext
 
 /**
  * Central façade between UI / WorkManager and the rest of the data layer.
@@ -184,7 +187,12 @@ class ReportRepository(
         south: Double, west: Double, north: Double, east: Double
     ): List<Detection> = fetchDetectionsOrNull(period, south, west, north, east).orEmpty()
 
-    suspend fun fetchSourceHealth(): SourceHealth? = try {
-        api.sourceHealth().body()
-    } catch (_: Throwable) { null }
+    /** Settings > Backend status. Always a terminal state, bounded by BackendStatusCheck.TIMEOUT_MS. */
+    suspend fun fetchBackendStatus(): BackendStatus = BackendStatusCheck.run {
+        withContext(Dispatchers.IO) {
+            val r = api.sourceHealth()
+            val body = (if (r.isSuccessful) r.body() else r.errorBody())?.use { it.string() }
+            r.code() to body
+        }
+    }
 }

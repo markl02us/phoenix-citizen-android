@@ -36,6 +36,7 @@ import com.google.accompanist.permissions.isGranted
 import com.google.accompanist.permissions.rememberPermissionState
 import com.phoenix.citizen.BuildConfig
 import com.phoenix.citizen.R
+import com.phoenix.citizen.data.model.BackendStatus
 import com.phoenix.citizen.viewmodel.SettingsViewModel
 
 @OptIn(ExperimentalPermissionsApi::class)
@@ -70,7 +71,9 @@ fun SettingsScreen(vm: SettingsViewModel = viewModel()) {
                 ).forEach { (code, label) ->
                     FilterChip(
                         selected = language == code,
-                        onClick = { vm.setLanguage(code) },
+                        onClick = {
+                            if (vm.setLanguage(code)) (ctx as? android.app.Activity)?.recreate()
+                        },
                         label = { Text(stringResource(label)) }
                     )
                 }
@@ -106,28 +109,31 @@ fun SettingsScreen(vm: SettingsViewModel = viewModel()) {
 
         // Diagnostic
         SettingsSection(stringResource(R.string.settings_diagnostic)) {
-            val h = health
-            Text(
-                when {
-                    h == null -> stringResource(R.string.loading)
-                    h.warnings.isEmpty() -> stringResource(R.string.settings_diag_ok)
-                    else -> stringResource(R.string.settings_diag_degraded)
-                }
-            )
-            h?.let {
-                Text(
-                    "sources: ${it.count} · warnings: ${it.warnings.size}",
-                    style = MaterialTheme.typography.bodySmall
-                )
-                if (it.warnings.isNotEmpty()) {
-                    val preview = it.warnings.take(5).joinToString(", ") { w ->
-                        val sev = w.severity?.let { s -> " ($s)" } ?: ""
-                        "${w.source}$sev"
+            when (val h = health) {
+                BackendStatus.Checking -> Text(stringResource(R.string.settings_diag_checking))
+                is BackendStatus.Reachable -> {
+                    Text(stringResource(R.string.settings_diag_reachable, h.sources, h.activeLast24h))
+                    h.newestAgeMin?.let { m ->
+                        Text(
+                            stringResource(R.string.settings_diag_newest,
+                                com.phoenix.citizen.security.FeedCoverage.formatAge(m * 60)),
+                            style = MaterialTheme.typography.bodySmall
+                        )
                     }
-                    Text(preview, style = MaterialTheme.typography.labelSmall)
+                }
+                is BackendStatus.BadResponse -> Text(stringResource(R.string.settings_diag_bad, h.detail))
+                is BackendStatus.Unreachable -> {
+                    Text(stringResource(R.string.settings_diag_unreachable))
+                    Text(h.detail, style = MaterialTheme.typography.labelSmall)
+                }
+                is BackendStatus.TimedOut -> {
+                    Text(stringResource(R.string.settings_diag_timeout))
+                    Text(h.detail, style = MaterialTheme.typography.labelSmall)
                 }
             }
-            TextButton(onClick = vm::pingHealth) { Text(stringResource(R.string.settings_diag_check)) }
+            TextButton(onClick = vm::pingHealth, enabled = health != BackendStatus.Checking) {
+                Text(stringResource(R.string.settings_diag_check))
+            }
         }
 
         // Feed signature: PHOENIX's signed detections feed, checked on the phone (ML-DSA-65 + Ed25519)

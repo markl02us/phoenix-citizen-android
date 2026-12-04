@@ -89,8 +89,12 @@
     <string name="settings_version">Versione</string>
     <string name="settings_how_it_works">Come funziona PHOENIX</string>
     <string name="settings_diagnostic">Stato backend</string>
-    <string name="settings_diag_ok">Tutti i sistemi operativi</string>
-    <string name="settings_diag_degraded">Backend degradato</string>
+    <string name="settings_diag_checking">Verifica in corso…</string>
+    <string name="settings_diag_reachable">Raggiungibile: %1$d fonti, %2$d con dati nelle ultime 24 ore.</string>
+    <string name="settings_diag_newest">Dato più recente: %1$s fa.</string>
+    <string name="settings_diag_bad">Il server ha risposto, ma la risposta non è leggibile (%1$s).</string>
+    <string name="settings_diag_unreachable">Server non raggiungibile. Controlla la connessione e riprova.</string>
+    <string name="settings_diag_timeout">Nessuna risposta dal server in tempo. Riprova più tardi.</string>
     <string name="settings_diag_check">Verifica ora</string>
 
     <!-- Permissions -->

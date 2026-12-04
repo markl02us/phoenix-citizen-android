@@ -4,7 +4,6 @@ import com.phoenix.citizen.data.model.CitizenReportPost
 import com.phoenix.citizen.data.model.CitizenReportResponse
 import com.phoenix.citizen.data.model.CitizenReportStatus
 import com.phoenix.citizen.data.model.DetectionsResponse
-import com.phoenix.citizen.data.model.SourceHealth
 import retrofit2.Response
 import retrofit2.http.Body
 import retrofit2.http.GET
@@ -31,6 +30,7 @@ interface PhoenixApi {
         @Query("bbox") bbox: String
     ): Response<DetectionsResponse>
 
+    /** Raw body: BackendStatusCheck.classify reads whatever shape the server sends. */
     @GET("api/source_health")
-    suspend fun sourceHealth(): Response<SourceHealth>
+    suspend fun sourceHealth(): Response<okhttp3.ResponseBody>
 }

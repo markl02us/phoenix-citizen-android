@@ -124,21 +124,4 @@ data class DetectionsResponse(
     @SerialName("detections") val detections: List<Detection> = emptyList()
 )
 
-/** Response from GET /api/source_health. Live backend shape (2026-06-08). */
-@Serializable
-data class SourceHealth(
-    @SerialName("count") val count: Int = 0,
-    @SerialName("threshold_min_total") val thresholdMinTotal: Int = 0,
-    @SerialName("threshold_precision_pct") val thresholdPrecisionPct: Double = 0.0,
-    @SerialName("warnings") val warnings: List<SourceHealthWarning> = emptyList(),
-)
-
-@Serializable
-data class SourceHealthWarning(
-    @SerialName("source") val source: String,
-    @SerialName("kind") val kind: String? = null,
-    @SerialName("severity") val severity: String? = null,
-    @SerialName("precision_pct") val precisionPct: Double? = null,
-    @SerialName("total") val total: Int? = null,
-    @SerialName("persistent_fp") val persistentFp: Int? = null,
-)
+/* /api/source_health: see BackendStatus.kt (the old {count, warnings} model no longer matched the server). */

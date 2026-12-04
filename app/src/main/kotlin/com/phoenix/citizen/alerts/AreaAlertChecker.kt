@@ -65,7 +65,8 @@ class AreaAlertChecker(
         val pushEnabled = prefs.pushEnabledFlow.first()
         if (!pushEnabled && !force) return CheckSummary(0, 0, emptyList())
 
-        val lang = if (prefs.languageFlow.first() == "en") "en" else "it"
+        val lang = com.phoenix.citizen.util.AppLocale.alertLanguage(
+            prefs.languageFlow.first(), com.phoenix.citizen.util.AppLocale.deviceLocale())
 
         // Reconcile with the server first so an area the user created on the web
         // is watched here too, and one deleted here stops alerting there. Purely

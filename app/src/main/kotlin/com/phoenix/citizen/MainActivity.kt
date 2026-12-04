@@ -2,7 +2,6 @@ package com.phoenix.citizen
 
 import android.content.Context
 import android.content.Intent
-import android.content.res.Configuration
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -12,7 +11,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import java.util.Locale
+import com.phoenix.citizen.util.AppLocale
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.History
@@ -45,13 +44,9 @@ import com.phoenix.citizen.ui.theme.PhoenixTheme
 class MainActivity : ComponentActivity() {
 
     override fun attachBaseContext(newBase: Context) {
-        // Force Italian for Sicily audience — applied at Activity level so
-        // Compose's stringResource() picks values-it/strings.xml.
-        val locale = Locale("it")
-        Locale.setDefault(locale)
-        val config = Configuration(newBase.resources.configuration)
-        config.setLocale(locale)
-        super.attachBaseContext(newBase.createConfigurationContext(config))
+        // The saved language choice (Italian by default). Settings calls recreate() after a change,
+        // which comes back through here, so the switch shows at once and survives a restart.
+        super.attachBaseContext(AppLocale.wrap(newBase))
     }
 
     private var pendingRoute by mutableStateOf<String?>(null)

@@ -4,7 +4,6 @@ import android.app.Application
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.content.Context
-import android.content.res.Configuration as AndroidConfiguration
 import androidx.work.Configuration
 import androidx.work.Constraints
 import androidx.work.ExistingPeriodicWorkPolicy
@@ -12,7 +11,11 @@ import androidx.work.NetworkType
 import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
 import com.phoenix.citizen.worker.SyncWorker
-import java.util.Locale
+import com.phoenix.citizen.data.repository.DevicePrefs
+import com.phoenix.citizen.util.AppLocale
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeoutOrNull
 import java.util.concurrent.TimeUnit
 
 /**
@@ -26,20 +29,31 @@ import java.util.concurrent.TimeUnit
 class PhoenixApp : Application(), Configuration.Provider {
 
     override fun attachBaseContext(base: Context) {
-        // Force Italian as default locale for Sicily-first audience.
-        val it = Locale("it")
-        Locale.setDefault(it)
-        val config = AndroidConfiguration(base.resources.configuration)
-        config.setLocale(it)
-        super.attachBaseContext(base.createConfigurationContext(config))
+        // The user's saved language (Italian by default, Sicily-first). See AppLocale.
+        super.attachBaseContext(AppLocale.wrap(base))
     }
 
     override fun onCreate() {
         super.onCreate()
+        migrateLanguageMirror()
         // osmdroid policy requires a user agent set before any tile request.
         org.osmdroid.config.Configuration.getInstance().userAgentValue = packageName
         createNotificationChannels()
         scheduleSyncWorker()
+    }
+
+    /**
+     * Up to 2.1.7 the choice lived only in DataStore (and was ignored). On the first start after
+     * the upgrade, copy it to the synchronous mirror AppLocale reads, so a user who already picked
+     * English gets English without having to pick it again. Runs once; bounded so a slow disk can
+     * never hold the app's start.
+     */
+    private fun migrateLanguageMirror() {
+        if (AppLocale.storedChoice(this) != null) return
+        val saved = runBlocking {
+            withTimeoutOrNull(1500) { DevicePrefs(this@PhoenixApp).languageFlow.first() }
+        } ?: return
+        AppLocale.storeChoice(this, saved)
     }
 
     override val workManagerConfiguration: Configuration

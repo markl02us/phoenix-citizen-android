@@ -30,8 +30,8 @@ android {
         targetSdk = 34
         // 2.1.4 (215): send device_id so corroboration works behind carrier NAT.
         // Reporters must be able to tell they have the build that fixes it.
-        versionCode = 218
-        versionName = "2.1.7"
+        versionCode = 219
+        versionName = "2.1.8"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables { useSupportLibrary = true }
