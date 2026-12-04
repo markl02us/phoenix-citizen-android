@@ -152,4 +152,11 @@
 
     <!-- About -->
     <string name="about_credits">PHOENIX è un progetto di ricerca per il rilevamento incendi. Le segnalazioni cittadine aiutano a confermare i rilevamenti satellitari più rapidamente.</string>
+    <string name="settings_feed_sig">Firma dei dati (post-quantistica)</string>
+    <string name="feed_sig_verified">Verificata: %1$s, chiave %2$s</string>
+    <string name="feed_sig_unsigned">Il server non firma ancora i dati</string>
+    <string name="feed_sig_invalid">La firma NON corrisponde. Gli incendi restano visibili; valutali con cautela.</string>
+    <string name="feed_sig_unknown_key">Firmati con una chiave che questa app non conosce</string>
+    <string name="feed_sig_error">Impossibile verificare la firma</string>
+    <string name="feed_sig_not_checked">Non ancora verificata</string>
 </resources>

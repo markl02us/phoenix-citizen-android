@@ -30,8 +30,8 @@ android {
         targetSdk = 34
         // 2.1.4 (215): send device_id so corroboration works behind carrier NAT.
         // Reporters must be able to tell they have the build that fixes it.
-        versionCode = 216
-        versionName = "2.1.5"
+        versionCode = 217
+        versionName = "2.1.6"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables { useSupportLibrary = true }
@@ -158,6 +158,8 @@ dependencies {
     implementation("com.squareup.okhttp3:okhttp:4.12.0")
     implementation("com.squareup.okhttp3:logging-interceptor:4.12.0")
     implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.6.3")
+    // ML-DSA-65 / Ed25519 feed signature check (lightweight API; works on every supported API level)
+    implementation("org.bouncycastle:bcprov-jdk18on:1.87")
 
     // Coroutines
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.8.1")

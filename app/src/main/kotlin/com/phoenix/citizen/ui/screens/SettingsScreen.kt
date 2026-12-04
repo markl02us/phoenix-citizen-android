@@ -23,6 +23,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import com.phoenix.citizen.security.FeedIntegrity.Verdict
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -126,6 +127,22 @@ fun SettingsScreen(vm: SettingsViewModel = viewModel()) {
                 }
             }
             TextButton(onClick = vm::pingHealth) { Text(stringResource(R.string.settings_diag_check)) }
+        }
+
+        // Feed signature (ML-DSA-65 check on the exact bytes of /api/detections)
+        SettingsSection(stringResource(R.string.settings_feed_sig)) {
+            val fi by com.phoenix.citizen.security.FeedIntegrity.last.collectAsState()
+            Text(
+                when (fi.verdict) {
+                    Verdict.VERIFIED -> stringResource(R.string.feed_sig_verified, fi.detail, fi.kid ?: "?")
+                    Verdict.UNSIGNED -> stringResource(R.string.feed_sig_unsigned)
+                    Verdict.INVALID -> stringResource(R.string.feed_sig_invalid)
+                    Verdict.UNKNOWN_KEY -> stringResource(R.string.feed_sig_unknown_key)
+                    Verdict.ERROR -> stringResource(R.string.feed_sig_error)
+                    Verdict.NOT_CHECKED -> stringResource(R.string.feed_sig_not_checked)
+                }
+            )
+            if (fi.engine != null) Text(fi.engine!!, style = MaterialTheme.typography.labelSmall)
         }
 
         // Privacy + About

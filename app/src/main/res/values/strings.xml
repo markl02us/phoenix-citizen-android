@@ -152,4 +152,11 @@
 
     <!-- About -->
     <string name="about_credits">PHOENIX is a wildfire-detection research project. Citizen reports help confirm satellite detections faster.</string>
+    <string name="settings_feed_sig">Feed signature (post-quantum)</string>
+    <string name="feed_sig_verified">Verified: %1$s, key %2$s</string>
+    <string name="feed_sig_unsigned">Not signed by the server yet</string>
+    <string name="feed_sig_invalid">Signature does NOT match. Fires are still shown; treat them with care.</string>
+    <string name="feed_sig_unknown_key">Signed with a key this app does not know</string>
+    <string name="feed_sig_error">Could not check the signature</string>
+    <string name="feed_sig_not_checked">Not checked yet</string>
 </resources>
